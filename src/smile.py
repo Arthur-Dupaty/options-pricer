@@ -60,6 +60,48 @@ def otm_smile(chain, F, DF, T):
     return out.sort_values("k").reset_index(drop=True)
 
 
+def otm_smile_bid_ask(chain, F, DF, T):
+    """Même sélection que otm_smile, mais trois vols par strike : au bid, au
+    milieu et à l'ask. La largeur iv_ask - iv_bid est l'incertitude du marché sur
+    la vol de ce strike : un écart de smile plus petit qu'elle ne veut rien dire.
+    Une ligne n'est gardée que si les trois vols existent (bid > 0 et dans les bornes).
+    """
+    r = -np.log(DF) / T
+    put_otm = (chain["type"] == "put") & (chain["strike"] < F)
+    call_otm = (chain["type"] == "call") & (chain["strike"] >= F)
+    lignes = []
+    for _, o in chain[put_otm | call_otm].iterrows():
+        K = float(o["strike"])
+        vols = [implied_vol(float(o[c]), F, K, T, r, r, o["type"]) if o[c] > 0 else np.nan
+                for c in ("bid", "mid", "ask")]
+        lignes.append((K, np.log(K / F), *vols, o["type"]))
+    out = pd.DataFrame(lignes, columns=["strike", "k", "iv_bid", "iv", "iv_ask", "type"]).dropna()
+    return out.sort_values("k").reset_index(drop=True)
+
+
+def call_put_gap(chain, S, T, r, q, F, DF, width=0.03):
+    """Écart vol(call) - vol(put) au même strike, près de la monnaie (|K/S - 1| < width),
+    calculé deux fois :
+    - « avant » : Black-Scholes avec le spot S et un dividende q supposé ;
+    - « après » : Black-76 avec le forward F tiré de la parité.
+    Si le forward est juste, la parité force le même prix de vol au call et au put :
+    l'écart « après » doit être proche de 0 (au bruit des prix milieux près).
+    """
+    r_f = -np.log(DF) / T
+    calls = chain[chain["type"] == "call"].groupby("strike")["mid"].mean()
+    puts = chain[chain["type"] == "put"].groupby("strike")["mid"].mean()
+    K = calls.index.intersection(puts.index)
+    K = K[np.abs(K / S - 1) < width]
+    lignes = []
+    for k in K:
+        avant = (implied_vol(calls[k], S, k, T, r, q, "call")
+                 - implied_vol(puts[k], S, k, T, r, q, "put"))
+        apres = (implied_vol(calls[k], F, k, T, r_f, r_f, "call")
+                 - implied_vol(puts[k], F, k, T, r_f, r_f, "put"))
+        lignes.append((float(k), avant, apres))
+    return pd.DataFrame(lignes, columns=["strike", "avant", "apres"]).dropna()
+
+
 def smile_metrics(k, iv, zone_skew=0.05, zone_conv=0.10):
     """Trois chiffres pour résumer un smile (vols en décimal, k = ln(K/F)) :
     atm : vol en k = 0 (interpolation linéaire) ;
@@ -78,4 +120,5 @@ def smile_metrics(k, iv, zone_skew=0.05, zone_conv=0.10):
         "atm": float(np.interp(0.0, k, iv)),
         "skew": float(np.polyfit(k[m1], iv[m1], 1)[0]),
         "convexite": float(np.polyfit(k[m2], iv[m2], 2)[0]),
+        "parabole": np.polyfit(k[m2], iv[m2], 2),  # [a, b, c] de a·k² + b·k + c, pour tracer
     }

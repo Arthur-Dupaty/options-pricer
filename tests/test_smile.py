@@ -4,7 +4,8 @@ import pytest
 
 from src.black76 import black76_price
 from src.data import synthetic_chain
-from src.smile import forward_from_parity, implied_rates, otm_smile, smile_metrics
+from src.smile import (call_put_gap, forward_from_parity, implied_rates, otm_smile,
+                       otm_smile_bid_ask, smile_metrics)
 
 
 def chaine_black76(vol_de_k, F=7600.0, T=21 / 365, r=0.04, largeur=0.15, n=61):
@@ -73,3 +74,40 @@ def test_convexite_retrouvee():
     s = otm_smile(ch, F, DF, T)
     m = smile_metrics(s["k"], s["iv"])
     assert m["convexite"] == pytest.approx(2.0, abs=1e-4)
+
+
+def test_vols_bid_ask_encadrent_le_milieu():
+    ch, F, DF, T = chaine_black76(lambda k: 0.20 - 0.5 * k)
+    ch["bid"] = ch["mid"] * 0.97          # fourchette de ±3 % autour du milieu
+    ch["ask"] = ch["mid"] * 1.03
+    s = otm_smile_bid_ask(ch, F, DF, T)
+    assert len(s) > 50
+    assert (s["iv_bid"] < s["iv"]).all() and (s["iv"] < s["iv_ask"]).all()
+    assert s["iv"].to_numpy() == pytest.approx(0.20 - 0.5 * s["k"].to_numpy(), abs=1e-6)
+
+
+def test_bid_nul_ecarte():
+    ch, F, DF, T = chaine_black76(lambda k: 0.20 + 0 * k)
+    ch["bid"], ch["ask"] = ch["mid"] * 0.97, ch["mid"] * 1.03
+    ch.loc[ch["strike"] == ch["strike"].min(), "bid"] = 0.0   # option la plus basse sans acheteur
+    s = otm_smile_bid_ask(ch, F, DF, T)
+    assert ch["strike"].min() not in set(s["strike"])
+
+
+def test_ecart_call_put_disparait_avec_le_bon_forward():
+    S, T, r, q_vrai = 7600.0, 30 / 365, 0.045, 0.005
+    ch = synthetic_chain(S=S, T=T, r=r, q=q_vrai)
+    F, DF, _ = forward_from_parity(ch, S, DF=np.exp(-r * T))
+    g = call_put_gap(ch, S, T, r, 0.013, F, DF)          # q supposé trop haut, comme en S04
+    assert len(g) >= 3
+    assert (g["avant"] > 0).all()                          # forward trop bas : calls trop chers en vol
+    assert np.abs(g["apres"]).max() < 1e-8
+
+
+def test_parabole_coherente_avec_convexite():
+    ch, F, DF, T = chaine_black76(lambda k: 0.20 - 0.3 * k + 2.0 * k**2)
+    s = otm_smile(ch, F, DF, T)
+    m = smile_metrics(s["k"], s["iv"])
+    a, b, c = m["parabole"]
+    assert a == pytest.approx(m["convexite"])
+    assert (a, b, c) == pytest.approx((2.0, -0.3, 0.20), abs=1e-6)
