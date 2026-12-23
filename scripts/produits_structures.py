@@ -1,4 +1,13 @@
-"""Lancer : python -m scripts.produits_structures"""
+"""Coupons justes d'un reverse convertible et d'un autocall selon la volatilité.
+
+Lance depuis le dossier du projet :
+    .\\.venv\\Scripts\\python.exe scripts\\produits_structures.py
+"""
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # pour importer src
+
 from src.bs import bs_price
 from src.structured import autocall_fair_coupon, autocall_value, rc_fair_coupon
 

@@ -8,9 +8,9 @@ import numpy as np
 N_TRAJ, N_JOURS = 20_000, 252
 rng = np.random.default_rng(42)  # graine fixe : résultats reproductibles
 
-# Volatilités annuelles de mes lignes (270 séances au 13/12/2026)
-VOLS = {"Iberdrola": 0.153, "EDP": 0.213, "ETF US Tech": 0.229, "SPIE": 0.259,
-        "Rexel": 0.315, "Vestas": 0.461, "Infineon": 0.567}
+# Volatilités annuelles de sept lignes types, de la plus calme à la plus agitée
+VOLS = {"Action A": 0.153, "Action B": 0.213, "ETF C": 0.229, "Action D": 0.259,
+        "Action E": 0.315, "Action F": 0.461, "Action G": 0.567}
 
 
 def proba_declenchement(sigma, mu, seuil_log):

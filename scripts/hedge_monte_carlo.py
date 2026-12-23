@@ -29,7 +29,7 @@ SEED = 42
 paths = gbm_paths(S0, 0.05, q, SIG_IMP, T, N_FIN, N_PATHS, seed=SEED)
 print(f"1) Vol réalisée = implicite = {SIG_IMP:.0%}, {N_PATHS} chemins (en euros par option)")
 print(f"{'réajust.':>8} {'moyenne':>9} {'err.type':>9} {'éc.type':>8} {'théorie':>8} {'pire 5 %':>9} {'moy. avec coût':>15}")
-par_freq, stds = {}, []
+par_freq, stds, couts = {}, [], []
 for n in FREQS:
     P = subsample(paths, n)
     pnl = hedge_pnl_mc(P, K, T, r, q, SIG_IMP)
@@ -37,6 +37,7 @@ for n in FREQS:
     s = summary(pnl)
     par_freq[n] = pnl
     stds.append(s["std"])
+    couts.append((pnl - net).mean())
     print(f"{n:>8} {s['mean']:>+9.4f} {s['se']:>9.4f} {s['std']:>8.4f} "
           f"{std_theorique(S0, K, T, r, q, SIG_IMP, n):>8.4f} {s['q05']:>+9.4f} {net.mean():>+15.4f}")
 
@@ -50,23 +51,43 @@ for vol in (0.15, 0.20, 0.25):
     par_vol[vol] = pnl
     print(f"{vol:>9.0%} {s['mean']:>+9.4f} {s['std']:>8.4f} {s['p_loss']:>9.1%}")
 
-fig, ax = plt.subplots(1, 3, figsize=(15, 4.5))
+
+
+def pct(x):
+    """Pourcentage à la française : 0.2 -> '20 %'."""
+    return f"{x * 100:.0f} %"
+
+
+fig, ax = plt.subplots(1, 3, figsize=(15, 4.8))
 bins = np.linspace(-5, 5, 81)
-for n in (12, 252):
-    ax[0].hist(par_freq[n], bins=bins, alpha=0.6, label=f"{n} réajustements")
+
+for n, nom, coul in ((12, "12 fois par an", "tab:orange"), (252, "chaque jour", "tab:blue")):
+    ax[0].hist(par_freq[n], bins=bins, alpha=0.6, color=coul, label=nom)
 ax[0].set_title("Couvrir plus souvent resserre le P&L")
-ax[1].loglog(FREQS, stds, "o-", label="simulation")
-ax[1].loglog(FREQS, [std_theorique(S0, K, T, r, q, SIG_IMP, n) for n in FREQS], "--", label="règle en 1/√n")
-ax[1].set_title("Écart-type du P&L (échelles log)")
-ax[1].set_xlabel("Nombre de réajustements")
-for vol, pnl in par_vol.items():
-    ax[2].hist(pnl, bins=bins, alpha=0.5, label=f"vol réalisée {vol:.0%}")
-ax[2].set_title(f"Call vendu à {SIG_IMP:.0%} : le P&L suit la vol réalisée")
+
+ax[1].plot(FREQS, stds, "o-", color="tab:blue", label="risque : écart-type du P&L")
+ax[1].plot(FREQS, [std_theorique(S0, K, T, r, q, SIG_IMP, n) for n in FREQS], "--",
+           color="grey", label="règle en 1/√n")
+ax[1].plot(FREQS, couts, "s-", color="tab:red", label=f"coût moyen ({COST * 1e4:.0f} pb par échange)")
+ax[1].set_xscale("log")
+ax[1].set_xticks(FREQS, [str(n) for n in FREQS])
+ax[1].minorticks_off()
+ax[1].set_ylim(bottom=0)
+ax[1].set_title("Le risque baisse, le coût monte")
+ax[1].set_xlabel("Nombre de réajustements par an")
+ax[1].set_ylabel("€ par option")
+
+for (vol, pnl), coul in zip(par_vol.items(), ("tab:green", "tab:blue", "tab:red")):
+    ax[2].hist(pnl, bins=bins, alpha=0.5, color=coul, label=f"vol réalisée {pct(vol)}")
+ax[2].set_title(f"Call vendu à {pct(SIG_IMP)} : le P&L suit la vol réalisée")
+
 for a in (ax[0], ax[2]):
     a.axvline(0, color="grey", lw=1)
     a.set_xlabel("P&L final (€ par option)")
+    a.set_ylabel(f"Nombre de chemins (sur {N_PATHS})")
 for a in ax:
-    a.legend()
+    a.legend(fontsize=9)
+    a.spines[["top", "right"]].set_visible(False)
 fig.tight_layout()
 os.makedirs("figures", exist_ok=True)
 fig.savefig("figures/hedge_monte_carlo.png", dpi=130)

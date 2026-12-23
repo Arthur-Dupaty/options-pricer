@@ -1,16 +1,16 @@
-"""Chargement, nettoyage et sauvegarde d'une chaîne d'options."""
+"""Chargement, nettoyage et sauvegarde d'une chaîne d'options.
+
+Télécharger une nouvelle photo, depuis le dossier du projet :
+    .\\.venv\\Scripts\\python.exe -m src.data
+"""
 from datetime import date
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 import yfinance as yf
-from math import erf, sqrt
 
-_erf = np.vectorize(erf)
-def norm_cdf(x):
-    """Fonction de répartition de la loi normale centrée réduite, sans scipy."""
-    return 0.5 * (1 + _erf(np.asarray(x) / sqrt(2)))
+from src.bs import bs_price
 
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 DIVIDEND_YIELD = 0.013  # hypothèse : rendement du dividende du S&P 500, 1,3 % par an
@@ -75,22 +75,13 @@ def save_snapshot(df, name="SPX"):
     return path
 
 
-def _bs_price(S, K, T, r, q, sigma, kind):
-    """Black-Scholes avec dividende continu (reconstruit proprement en S02)."""
-    d1 = (np.log(S / K) + (r - q + 0.5 * sigma**2) * T) / (sigma * np.sqrt(T))
-    d2 = d1 - sigma * np.sqrt(T)
-    if kind == "call":
-        return S * np.exp(-q * T) * norm_cdf(d1) - K * np.exp(-r * T) * norm_cdf(d2)
-    return K * np.exp(-r * T) * norm_cdf(-d2) - S * np.exp(-q * T) * norm_cdf(-d1)
-
-
 def synthetic_chain(S=7600.0, T=30 / 365, r=0.045, q=DIVIDEND_YIELD, n=41):
     """Chaîne de secours à smile connu : vol = 20 % + 0,1 × (K/S − 1)²."""
     K = np.linspace(0.8 * S, 1.2 * S, n).round(0)
     vol = 0.20 + 0.1 * (K / S - 1) ** 2
     parts = []
     for kind in ("call", "put"):
-        price = _bs_price(S, K, T, r, q, vol, kind)
+        price = bs_price(S, K, T, r, q, vol, kind)
         parts.append(pd.DataFrame({
             "type": kind, "strike": K, "bid": price * 0.99, "ask": price * 1.01,
             "mid": price, "impliedVolatility": vol, "openInterest": 100,
